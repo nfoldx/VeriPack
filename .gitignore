@@ -1,0 +1,27 @@
+# Rust, C++, TypeScript & Solidity build artifacts
+/rust/target
+Cargo.lock
+/rust/Cargo.lock
+/cpp/build
+/cpp/build-*
+/ts/node_modules
+/ts/dist
+/solidity/out
+/solidity/cache
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+
+# Editor, OS & environment files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+.env
+.env.*

@@ -1,0 +1,27 @@
+name: VeriPack CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-headers:
+    name: Rust Tests, C++20 Header & Hermeticity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify 100% hermeticity (zero psibase/psio/veritrie/verivm includes)
+        run: |
+          if grep -rnE '#include\s*[<"](psibase|psio|veritrie|verivm)/' rust cpp; then
+            echo "ERROR: Forbidden non-hermetic include detected"
+            exit 1
+          fi
+
+      - name: Verify veripack.hpp under C++20 (-Wall -Wextra -Werror)
+        run: |
+          echo '#include <veripack/veripack.hpp>' | g++ -std=c++20 -Wall -Wextra -Werror -Icpp/include -fsyntax-only -x c++ -
+
+      - name: Run Rust workspace tests
+        run: cargo test --manifest-path rust/Cargo.toml

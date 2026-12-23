@@ -1,0 +1,10 @@
+{
+  "name": "@nfoldx/veripack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SSZ + EIP-7495/7916 codec & valueRedacted multiproof verifier (incubation skeleton)",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
