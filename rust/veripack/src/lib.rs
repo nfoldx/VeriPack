@@ -93,6 +93,20 @@ impl<'a> Reader<'a> {
 }
 
 /// Core VeriPack canonical wire + SHA-256 `hash_tree_root` trait.
+///
+/// `#[derive(VeriPack)]` compile-time rejects `f32` and `f64` fields:
+///
+/// ```compile_fail
+/// use veripack::VeriPack;
+/// #[derive(VeriPack)]
+/// struct BadF32 { price: f32 }
+/// ```
+///
+/// ```compile_fail
+/// use veripack::VeriPack;
+/// #[derive(VeriPack)]
+/// struct BadF64 { ratio: f64 }
+/// ```
 pub trait VeriPack: Sized {
     fn encode(&self, buf: &mut Vec<u8>);
     fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError>;
