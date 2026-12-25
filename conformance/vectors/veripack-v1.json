@@ -1,0 +1,173 @@
+{
+  "version": "veripack.schema.v1",
+  "primitives": [
+    {
+      "name": "bool_true",
+      "type": "bool",
+      "value": true,
+      "canonicalHex": "01",
+      "hashTreeRootHex": "0100000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "bool_false",
+      "type": "bool",
+      "value": false,
+      "canonicalHex": "00",
+      "hashTreeRootHex": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "u8_42",
+      "type": "u8",
+      "value": 42,
+      "canonicalHex": "2a",
+      "hashTreeRootHex": "2a00000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "u16_300",
+      "type": "u16",
+      "value": 300,
+      "canonicalHex": "2c01",
+      "hashTreeRootHex": "2c01000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "u64_100000",
+      "type": "u64",
+      "value": "100000",
+      "canonicalHex": "a086010000000000",
+      "hashTreeRootHex": "a086010000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "u128_pattern",
+      "type": "u128",
+      "value": "1512366075204170947332355369683137040",
+      "canonicalHex": "1032547698badcfeefcdab8967452301",
+      "hashTreeRootHex": "1032547698badcfeefcdab896745230100000000000000000000000000000000"
+    },
+    {
+      "name": "bytes32_0x11",
+      "type": "[u8; 32]",
+      "valueHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "canonicalHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "hashTreeRootHex": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ],
+  "lengthPrefixedBytes": [
+    {
+      "name": "utf8_muabase",
+      "utf8": "muabase",
+      "canonicalHex": "070000006d756162617365",
+      "hashTreeRootHex": "8599e66927335f3f821b12fadb71f3ea86cc299697b7f6935360f412434c138c"
+    }
+  ],
+  "containers": [
+    {
+      "name": "settlement_record_v1",
+      "fields": [
+        {
+          "name": "amount",
+          "type": "u128",
+          "value": "1512366075204170947332355369683137040",
+          "chunkHex": "1032547698badcfeefcdab896745230100000000000000000000000000000000"
+        },
+        {
+          "name": "fee_bps",
+          "type": "u16",
+          "value": 300,
+          "chunkHex": "2c01000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "name": "active",
+          "type": "bool",
+          "value": true,
+          "chunkHex": "0100000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "name": "commitment",
+          "type": "[u8; 32]",
+          "valueHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "chunkHex": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ],
+      "canonicalHex": "1032547698badcfeefcdab89674523012c01011111111111111111111111111111111111111111111111111111111111111111",
+      "hashTreeRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e",
+      "fieldInclusionProofs": [
+        {
+          "fieldIndex": 1,
+          "fieldName": "fee_bps",
+          "generalizedIndex": 5,
+          "leafHex": "2c01000000000000000000000000000000000000000000000000000000000000",
+          "branchHex": [
+            "1032547698badcfeefcdab896745230100000000000000000000000000000000",
+            "c4c9cbc2e2af8cfef154b4a4bd8d6ca044776ecbf8ddfbec767ae2bf79da3f1c"
+          ],
+          "expectedRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e"
+        },
+        {
+          "fieldIndex": 3,
+          "fieldName": "commitment",
+          "generalizedIndex": 7,
+          "leafHex": "1111111111111111111111111111111111111111111111111111111111111111",
+          "branchHex": [
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "cea8e80d5c7586718c451602bed92f88604f22a6802a50861a4dea35247576bd"
+          ],
+          "expectedRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e"
+        }
+      ]
+    }
+  ],
+  "taggedUnions": [
+    {
+      "name": "variant_1_u64",
+      "tag": 1,
+      "payloadType": "u64",
+      "payloadValue": "100000",
+      "canonicalHex": "01a086010000000000",
+      "hashTreeRootHex": "cd25de26c6ad8432ceb190ed4885c65151aa13187294c3c8e3173548297c1def"
+    }
+  ],
+  "rejectedMalformed": [
+    {
+      "name": "non_canonical_bool_0x02",
+      "type": "bool",
+      "inputHex": "02",
+      "reason": "NON_CANONICAL_BOOL"
+    },
+    {
+      "name": "trailing_bytes_u16",
+      "type": "u16",
+      "inputHex": "2c0100",
+      "reason": "TRAILING_BYTES"
+    },
+    {
+      "name": "truncated_u128",
+      "type": "u128",
+      "inputHex": "1032547698badcfe",
+      "reason": "TRUNCATED_INPUT"
+    },
+    {
+      "name": "length_exceeds_buffer",
+      "type": "bytes",
+      "inputHex": "0a0000006d7561",
+      "reason": "LENGTH_OUT_OF_BOUNDS"
+    },
+    {
+      "name": "invalid_union_tag",
+      "type": "union(2)",
+      "inputHex": "020000000000000000",
+      "reason": "INVALID_UNION_TAG"
+    }
+  ],
+  "rejectedFloats": [
+    {
+      "name": "forbid_f32",
+      "schemaType": "f32",
+      "reason": "FLOAT_FORBIDDEN"
+    },
+    {
+      "name": "forbid_f64",
+      "schemaType": "f64",
+      "reason": "FLOAT_FORBIDDEN"
+    }
+  ]
+}
