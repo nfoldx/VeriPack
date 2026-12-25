@@ -1,33 +1,34 @@
 # VeriPack (`nfoldx/veripack`)
 
-**VeriPack** is a hermetic, polyglot SSZ + EIP-7495 (`ProgressiveContainer`) + EIP-7916 (`ProgressiveList`) wire codec and SHA-256 Merkleizer engineered for deterministic Wasm services, zero-copy column projection, 3-Zone field-level `valueRedacted` selective-disclosure multiproofs, and EVM `0x02` SHA-256 precompile verification.
+**VeriPack** (`veripack.schema.v1`) is `nfoldx`'s Zone 1 canonical, float-free, SSZ-style Merkleizable wire and storage codec replacing legacy `Fracpack` / `psio` across Muabase.
 
-## Design Invariants
+## Architectural Intent & Design Invariants
 
-- **100% Hermetic:** Zero coupling to `psibase`, `psio`, `veritrie`, or `verivm`.
-- **Two-Layer Separation:**
-  - **Layer 1 (Wire & Column Projection):** Compact zero-copy bytes with O(1) fixed-field and offset-table projection.
-  - **Layer 2 (Merkleizer & Multiproofs):** Canonical SHA-256 `hash_tree_root` and generalized-index multiproofs supporting field-level `valueRedacted` redaction.
-- **Exact Integer Math Only:** Native little-endian `u128` (16 bytes) and fixed-width integers (`u8`..`u128`); **zero `f64` / IEEE-754 floats** anywhere in the type system or wire grammar.
+- **100% Hermetic (`no_std + alloc`, zero async):** Depends only on `sha2` (plus optional `veripack-derive`). Zero coupling to `psibase`, `psio`, `veritrie`, or `verivm`.
+- **Strict 1:1 Canonical Decoding:** Decoders reject trailing bytes, truncated inputs, non-canonical `bool` values (`!= 0 && != 1`), invalid UTF-8, invalid union tags, out-of-bounds lengths, and non-canonical map key order.
+- **Float-Free by Construction:** Supports fixed ints (`u8`–`u128`, `i8`–`i128`), `bool`, `[u8; N]`, length-prefixed `ByteList`/`String`/`Vec<T>`, sorted `BTreeMap<K, V>`, structs, and tagged enums. **`#[derive(VeriPack)]` compile-time rejects `f32` and `f64`** (witnessed by `compile_fail` doctests in `rust/veripack/src/lib.rs`).
+- **32-Byte Chunked SHA-256 Merkleization:** Every type computes a deterministic `hash_tree_root` with generalized-index field-inclusion proofs (`build_field_inclusion_proof` / `verify_field_inclusion_proof`).
+- **Scoped npm Package:** Published as `@nfoldx/veripack` (avoiding unscoped npm `veripack` collisions) with zero runtime dependencies and bit-for-bit parity against Rust.
 
 ## Repository Layout
 
 ```text
 veripack/
-├── README.md                  # Overview and build/test commands
-├── SPEC.md                    # 2-layer wire + SHA-256 Merkleization + valueRedacted spec
-├── GATES.md                   # Promotion gates B1–B4
-├── rust/                      # Rust workspace (no_std-friendly core + wasm32 target)
-├── cpp/                       # C++20 zero-copy header library
-├── ts/                        # Zero-dependency TypeScript codec & proof verifier
-├── solidity/                  # EVM 0x02 SHA-256 precompile multiproof verifier
-└── conformance/vectors/       # Cross-language golden wire + hash_tree_root vectors
+├── README.md                           # Overview, decisions, and verification commands
+├── SPEC.md                             # Wire + SHA-256 Merkleization + valueRedacted spec
+├── GATES.md                            # Promotion gates B1–B4
+├── conformance/vectors/veripack-v1.json # Cross-language golden vectors (Rust + TS)
+├── rust/
+│   ├── veripack/                       # no_std+alloc codec, Merkleizer, field proofs, conformance tests
+│   └── veripack-derive/                # #[derive(VeriPack)] proc-macro rejecting f32/f64
+├── ts/                                 # Zero-dependency @nfoldx/veripack ESM + .d.ts + conformance tests
+├── cpp/                                # C++20 reference header
+└── solidity/                           # EVM 0x02 SHA-256 precompile verifier interface
 ```
 
-## Quick Verification
+## Verification
 
 ```bash
 cargo test --manifest-path rust/Cargo.toml
+node --test ts/test/conformance.test.mjs
 ```
-
-See [`SPEC.md`](./SPEC.md) for the wire & Merkleization specification and [`GATES.md`](./GATES.md) for the B1–B4 promotion gates.
