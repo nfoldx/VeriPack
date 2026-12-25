@@ -1,9 +1,20 @@
 {
   "name": "@nfoldx/veripack",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "Zero-dependency TypeScript SSZ + EIP-7495/7916 codec & valueRedacted multiproof verifier (incubation skeleton)",
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.mjs"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "description": "Zero-dependency canonical, float-free, SSZ-style Merkleizable codec (veripack.schema.v1)",
+  "license": "MIT OR Apache-2.0",
   "engines": {
     "node": ">=18.0.0"
   }
