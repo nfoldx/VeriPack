@@ -26,6 +26,14 @@ export declare function buildFieldInclusionProof(chunks: Uint8Array[], fieldInde
 export declare function verifyFieldInclusionProof(proof: FieldInclusionProof, expectedRoot: Uint8Array): boolean;
 export declare function hashTreeRootBytes(bytes: Uint8Array): Uint8Array;
 export declare function hashTreeRootString(str: string): Uint8Array;
+export declare function hashTreeRootCanonicalF32(v: number): Uint8Array;
+export declare function hashTreeRootCanonicalF64(v: number): Uint8Array;
+export declare function parseDecimalToScaledBigInt(
+  input: string,
+  scale: number,
+  options?: { signed?: boolean },
+): bigint;
+export declare function formatScaledBigInt(value: bigint, scale: number): string;
 
 export declare class VeriPackWriter {
   writeBool(v: boolean): this;
@@ -37,6 +45,8 @@ export declare class VeriPackWriter {
   writeFixedBytes(bytes: Uint8Array, expectedLen: number): this;
   writeBytes(bytes: Uint8Array): this;
   writeString(str: string): this;
+  writeCanonicalF32(v: number): this;
+  writeCanonicalF64(v: number): this;
   toBytes(): Uint8Array;
 }
 
@@ -53,5 +63,7 @@ export declare class VeriPackReader {
   readFixedBytes(len: number): Uint8Array;
   readBytes(): Uint8Array;
   readString(): string;
+  readCanonicalF32(): number;
+  readCanonicalF64(): number;
   finish(): void;
 }

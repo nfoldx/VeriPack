@@ -12,6 +12,7 @@ veripack-derive = { path = "../veripack-derive", optional = true }
 [features]
 default = ["derive"]
 derive = ["dep:veripack-derive"]
+canonical-float = []
 
 [dev-dependencies]
 serde_json = "1"

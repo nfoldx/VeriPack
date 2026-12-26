@@ -64,7 +64,7 @@ pub fn derive_veripack(input: TokenStream) -> TokenStream {
                 for f in &fields.named {
                     if let Some(bad) = contains_forbidden_float(&f.ty) {
                         let msg = format!(
-                            "VeriPack forbids floating-point type `{bad}` in field `{}`",
+                            "VeriPack forbids floating-point type `{bad}` in field `{}`; use an exact integer type (`u64`/`u128`/`i128`), `veripack::Bps`, `veripack::UFixed<SCALE>`, or `veripack::FixedDecimal<SCALE>` instead",
                             f.ident.as_ref().unwrap()
                         );
                         return syn::Error::new_spanned(&f.ty, msg)
@@ -114,7 +114,9 @@ pub fn derive_veripack(input: TokenStream) -> TokenStream {
 
                 for (idx, f) in fields.unnamed.iter().enumerate() {
                     if let Some(bad) = contains_forbidden_float(&f.ty) {
-                        let msg = format!("VeriPack forbids floating-point type `{bad}`");
+                        let msg = format!(
+                            "VeriPack forbids floating-point type `{bad}`; use an exact integer type (`u64`/`u128`/`i128`), `veripack::Bps`, `veripack::UFixed<SCALE>`, or `veripack::FixedDecimal<SCALE>` instead"
+                        );
                         return syn::Error::new_spanned(&f.ty, msg)
                             .to_compile_error()
                             .into();
@@ -199,7 +201,7 @@ pub fn derive_veripack(input: TokenStream) -> TokenStream {
                         let f = fields.unnamed.first().unwrap();
                         if let Some(bad) = contains_forbidden_float(&f.ty) {
                             let msg = format!(
-                                "VeriPack forbids floating-point type `{bad}` in variant `{v_ident}`"
+                                "VeriPack forbids floating-point type `{bad}` in variant `{v_ident}`; use an exact integer type (`u64`/`u128`/`i128`), `veripack::Bps`, `veripack::UFixed<SCALE>`, or `veripack::FixedDecimal<SCALE>` instead"
                             );
                             return syn::Error::new_spanned(&f.ty, msg)
                                 .to_compile_error()

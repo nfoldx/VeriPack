@@ -11,10 +11,14 @@ import {
   padChunk,
   merkleizeChunks,
   hashTreeRootBytes,
+  hashTreeRootCanonicalF32,
+  hashTreeRootCanonicalF64,
   hashTaggedUnion,
   buildFieldInclusionProof,
   verifyFieldInclusionProof,
   validateSchemaType,
+  parseDecimalToScaledBigInt,
+  formatScaledBigInt,
 } from "../src/index.mjs";
 
 const VECTORS = JSON.parse(
@@ -157,6 +161,113 @@ test("GIVEN veripack-v1.json golden vectors WHEN encoded, decoded, and Merkleize
       () => validateSchemaType(fl.schemaType),
       (err) => err instanceof VeriPackError && err.code === fl.reason,
       fl.name,
+    );
+  }
+});
+
+test("GIVEN exact decimal helpers WHEN parsing and formatting scaled BigInts THEN matches Rust fixed-point invariants", () => {
+  assert.equal(parseDecimalToScaledBigInt("123.45", 6), 123_450_000n);
+  assert.equal(formatScaledBigInt(123_450_000n, 6), "123.450000");
+
+  assert.equal(parseDecimalToScaledBigInt(".5", 6), 500_000n);
+  assert.equal(formatScaledBigInt(500_000n, 6), "0.500000");
+
+  assert.equal(parseDecimalToScaledBigInt("42", 0), 42n);
+  assert.equal(formatScaledBigInt(42n, 0), "42");
+
+  assert.equal(parseDecimalToScaledBigInt("-0.05", 2, { signed: true }), -5n);
+  assert.equal(formatScaledBigInt(-5n, 2), "-0.05");
+
+  const i128MinStr = "-170141183460469231731687303715884105728";
+  const i128Min = parseDecimalToScaledBigInt(i128MinStr, 0, { signed: true });
+  assert.equal(formatScaledBigInt(i128Min, 0), i128MinStr);
+
+  // Reject raw JS numbers (floats)
+  assert.throws(
+    () => parseDecimalToScaledBigInt(12.34, 6),
+    (err) => err instanceof VeriPackError && err.code === "FLOAT_FORBIDDEN",
+  );
+  // Reject negative for unsigned
+  assert.throws(
+    () => parseDecimalToScaledBigInt("-1.0", 6),
+    (err) => err instanceof VeriPackError && err.code === "NEGATIVE_UNSIGNED",
+  );
+  // Reject excess fractional precision (no silent truncation)
+  assert.throws(
+    () => parseDecimalToScaledBigInt("1.234", 2),
+    (err) => err instanceof VeriPackError && err.code === "PRECISION_EXCEEDED",
+  );
+  // Reject invalid syntax & overflow & invalid scale
+  assert.throws(
+    () => parseDecimalToScaledBigInt(".", 2),
+    (err) => err instanceof VeriPackError && err.code === "INVALID_DECIMAL",
+  );
+  assert.throws(
+    () => parseDecimalToScaledBigInt("170141183460469231731687303715884105728", 0, { signed: true }),
+    (err) => err instanceof VeriPackError && err.code === "OUT_OF_RANGE",
+  );
+  assert.throws(
+    () => parseDecimalToScaledBigInt("1", 39),
+    (err) => err instanceof VeriPackError && err.code === "INVALID_SCALE",
+  );
+});
+
+test("GIVEN CanonicalF32/F64 WHEN encoding and decoding in TS THEN enforces 1:1 finite parity with Rust", () => {
+  // Exact wire parity with Rust CanonicalF32(1.5) and CanonicalF64(-42.25)
+  const w32 = new VeriPackWriter().writeCanonicalF32(1.5).toBytes();
+  assert.equal(bytesToHex(w32), "0000c03f");
+  const r32 = new VeriPackReader(w32);
+  assert.equal(r32.readCanonicalF32(), 1.5);
+  r32.finish();
+  assert.equal(bytesToHex(hashTreeRootCanonicalF32(1.5)), bytesToHex(padChunk(w32)));
+
+  const w64 = new VeriPackWriter().writeCanonicalF64(-42.25).toBytes();
+  assert.equal(bytesToHex(w64), "00000000002045c0");
+  const r64 = new VeriPackReader(w64);
+  assert.equal(r64.readCanonicalF64(), -42.25);
+  r64.finish();
+  assert.equal(bytesToHex(hashTreeRootCanonicalF64(-42.25)), bytesToHex(padChunk(w64)));
+
+  // -0.0 normalizes to +0.0 on write
+  assert.equal(bytesToHex(new VeriPackWriter().writeCanonicalF32(-0).toBytes()), "00000000");
+  assert.equal(
+    bytesToHex(new VeriPackWriter().writeCanonicalF64(-0).toBytes()),
+    "0000000000000000",
+  );
+
+  // Reject NaN, ±Inf, f32 overflow, and non-numbers on write
+  for (const bad of [NaN, Infinity, -Infinity, 1e40, "1.5"]) {
+    assert.throws(
+      () => new VeriPackWriter().writeCanonicalF32(bad),
+      (err) => err instanceof VeriPackError && err.code === "NON_CANONICAL_FLOAT",
+    );
+  }
+  for (const bad of [NaN, Infinity, -Infinity, "1.5"]) {
+    assert.throws(
+      () => new VeriPackWriter().writeCanonicalF64(bad),
+      (err) => err instanceof VeriPackError && err.code === "NON_CANONICAL_FLOAT",
+    );
+  }
+
+  // Reject wire -0.0, qNaN, sNaN, +Inf, -Inf on decode
+  for (const badHex of ["00000080", "0000c07f", "0100807f", "0000807f", "000080ff"]) {
+    assert.throws(
+      () => new VeriPackReader(hexToBytes(badHex)).readCanonicalF32(),
+      (err) => err instanceof VeriPackError && err.code === "NON_CANONICAL_FLOAT",
+      badHex,
+    );
+  }
+  for (const badHex of [
+    "0000000000000080",
+    "000000000000f87f",
+    "010000000000f07f",
+    "000000000000f07f",
+    "000000000000f0ff",
+  ]) {
+    assert.throws(
+      () => new VeriPackReader(hexToBytes(badHex)).readCanonicalF64(),
+      (err) => err instanceof VeriPackError && err.code === "NON_CANONICAL_FLOAT",
+      badHex,
     );
   }
 });

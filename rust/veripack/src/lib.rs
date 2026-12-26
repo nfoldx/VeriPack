@@ -13,8 +13,10 @@
 pub extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 use sha2::{Digest, Sha256};
 
 #[cfg(feature = "derive")]
@@ -37,6 +39,7 @@ pub enum VeriPackError {
     InvalidUnionTag(u8),
     NonCanonicalMapOrder,
     FloatForbidden,
+    NonCanonicalFloat,
     InvalidProofIndex,
 }
 
@@ -444,5 +447,444 @@ impl<K: VeriPack + Ord, V: VeriPack> VeriPack for BTreeMap<K, V> {
             .map(|(k, v)| hash_pair(&k.hash_tree_root(), &v.hash_tree_root()))
             .collect();
         mix_in_length(merkleize_chunks(&chunks), self.len())
+    }
+}
+
+// --- Exact Fixed-Point & Basis-Points Wrappers (Zero Wire-Format Change) ---
+
+/// Errors returned when parsing exact base-10 decimals into scaled integers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecimalError {
+    ScaleTooLarge(u8),
+    InvalidSyntax,
+    NegativeUnsigned,
+    PrecisionExceeded { found: usize, max: u8 },
+    Overflow,
+}
+
+/// Basis points (`1 bp = 0.01%`, `10_000 bps = 100%`).
+///
+/// Serializes and Merkleizes identically to `u16` (zero wire-format overhead).
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
+pub struct Bps(pub u16);
+
+impl Bps {
+    /// 100.00% (`10_000` basis points).
+    pub const ONE_HUNDRED_PERCENT: Self = Self(10_000);
+
+    pub const fn new(raw: u16) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
+    pub const fn is_within_100_percent(self) -> bool {
+        self.0 <= Self::ONE_HUNDRED_PERCENT.0
+    }
+
+    /// Exact integer floor application: `floor(amount * bps / 10_000)`.
+    /// Returns `None` on `u128` multiplication overflow.
+    pub const fn apply_floor(self, amount: u128) -> Option<u128> {
+        match amount.checked_mul(self.0 as u128) {
+            Some(prod) => Some(prod / 10_000),
+            None => None,
+        }
+    }
+}
+
+impl VeriPack for Bps {
+    fn encode(&self, buf: &mut Vec<u8>) {
+        self.0.encode(buf);
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError> {
+        Ok(Self(u16::decode(reader)?))
+    }
+
+    fn hash_tree_root(&self) -> Chunk {
+        self.0.hash_tree_root()
+    }
+}
+
+fn parse_unsigned_decimal_magnitude(input: &str, scale: u8) -> Result<u128, DecimalError> {
+    if scale > 38 {
+        return Err(DecimalError::ScaleTooLarge(scale));
+    }
+    let mut parts = input.split('.');
+    let int_part = parts.next().unwrap_or("");
+    let frac_part = parts.next();
+    if parts.next().is_some() {
+        return Err(DecimalError::InvalidSyntax);
+    }
+    let frac_str = frac_part.unwrap_or("");
+    if int_part.is_empty() && frac_str.is_empty() {
+        return Err(DecimalError::InvalidSyntax);
+    }
+    if !int_part.bytes().all(|b| b.is_ascii_digit())
+        || !frac_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(DecimalError::InvalidSyntax);
+    }
+    if frac_str.len() > scale as usize {
+        return Err(DecimalError::PrecisionExceeded {
+            found: frac_str.len(),
+            max: scale,
+        });
+    }
+
+    let mut acc: u128 = 0;
+    for b in int_part.bytes() {
+        acc = acc
+            .checked_mul(10)
+            .and_then(|v| v.checked_add((b - b'0') as u128))
+            .ok_or(DecimalError::Overflow)?;
+    }
+    for b in frac_str.bytes() {
+        acc = acc
+            .checked_mul(10)
+            .and_then(|v| v.checked_add((b - b'0') as u128))
+            .ok_or(DecimalError::Overflow)?;
+    }
+    let pad_zeros = (scale as usize) - frac_str.len();
+    for _ in 0..pad_zeros {
+        acc = acc.checked_mul(10).ok_or(DecimalError::Overflow)?;
+    }
+    Ok(acc)
+}
+
+fn fmt_scaled_digits(
+    f: &mut fmt::Formatter<'_>,
+    negative: bool,
+    abs: u128,
+    scale: u8,
+) -> fmt::Result {
+    let sign = if negative { "-" } else { "" };
+    if scale == 0 {
+        return write!(f, "{sign}{abs}");
+    }
+    let digits = format!("{abs}");
+    let scale_usize = scale as usize;
+    if digits.len() <= scale_usize {
+        let zeros = scale_usize - digits.len();
+        write!(f, "{sign}0.")?;
+        for _ in 0..zeros {
+            f.write_str("0")?;
+        }
+        f.write_str(&digits)
+    } else {
+        let split = digits.len() - scale_usize;
+        write!(f, "{sign}{}.{}", &digits[..split], &digits[split..])
+    }
+}
+
+/// Unsigned exact fixed-point decimal with compile-time scale `10^-SCALE`.
+///
+/// Serializes and Merkleizes identically to `u128` (zero wire-format overhead),
+/// while preventing unit/scale mismatches at compile time.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
+pub struct UFixed<const SCALE: u8>(pub u128);
+
+impl<const SCALE: u8> UFixed<SCALE> {
+    pub const SCALE: u8 = SCALE;
+
+    pub const fn from_raw(raw: u128) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> u128 {
+        self.0
+    }
+
+    pub const fn checked_add(self, rhs: Self) -> Option<Self> {
+        match self.0.checked_add(rhs.0) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    pub const fn checked_sub(self, rhs: Self) -> Option<Self> {
+        match self.0.checked_sub(rhs.0) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    /// Parse an exact base-10 unsigned decimal string without using floats.
+    pub fn parse_decimal(input: &str) -> Result<Self, DecimalError> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() {
+            return Err(DecimalError::InvalidSyntax);
+        }
+        if trimmed.starts_with('-') {
+            return Err(DecimalError::NegativeUnsigned);
+        }
+        let mag = parse_unsigned_decimal_magnitude(trimmed, SCALE)?;
+        Ok(Self(mag))
+    }
+}
+
+impl<const SCALE: u8> fmt::Display for UFixed<SCALE> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt_scaled_digits(f, false, self.0, SCALE)
+    }
+}
+
+impl<const SCALE: u8> VeriPack for UFixed<SCALE> {
+    fn encode(&self, buf: &mut Vec<u8>) {
+        self.0.encode(buf);
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError> {
+        Ok(Self(u128::decode(reader)?))
+    }
+
+    fn hash_tree_root(&self) -> Chunk {
+        self.0.hash_tree_root()
+    }
+}
+
+/// Signed exact fixed-point decimal with compile-time scale `10^-SCALE`.
+///
+/// Serializes and Merkleizes identically to `i128` (zero wire-format overhead),
+/// while preventing unit/scale mismatches at compile time.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
+pub struct FixedDecimal<const SCALE: u8>(pub i128);
+
+impl<const SCALE: u8> FixedDecimal<SCALE> {
+    pub const SCALE: u8 = SCALE;
+
+    pub const fn from_raw(raw: i128) -> Self {
+        Self(raw)
+    }
+
+    pub const fn raw(self) -> i128 {
+        self.0
+    }
+
+    pub const fn checked_add(self, rhs: Self) -> Option<Self> {
+        match self.0.checked_add(rhs.0) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    pub const fn checked_sub(self, rhs: Self) -> Option<Self> {
+        match self.0.checked_sub(rhs.0) {
+            Some(v) => Some(Self(v)),
+            None => None,
+        }
+    }
+
+    /// Parse an exact base-10 signed decimal string without using floats.
+    pub fn parse_decimal(input: &str) -> Result<Self, DecimalError> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() {
+            return Err(DecimalError::InvalidSyntax);
+        }
+        let (negative, body) = match trimmed.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, trimmed),
+        };
+        let mag = parse_unsigned_decimal_magnitude(body, SCALE)?;
+        if negative {
+            let min_mag = (i128::MAX as u128) + 1;
+            if mag == min_mag {
+                Ok(Self(i128::MIN))
+            } else if mag <= i128::MAX as u128 {
+                Ok(Self(-(mag as i128)))
+            } else {
+                Err(DecimalError::Overflow)
+            }
+        } else if mag <= i128::MAX as u128 {
+            Ok(Self(mag as i128))
+        } else {
+            Err(DecimalError::Overflow)
+        }
+    }
+}
+
+impl<const SCALE: u8> fmt::Display for FixedDecimal<SCALE> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt_scaled_digits(f, self.0 < 0, self.0.unsigned_abs(), SCALE)
+    }
+}
+
+impl<const SCALE: u8> VeriPack for FixedDecimal<SCALE> {
+    fn encode(&self, buf: &mut Vec<u8>) {
+        self.0.encode(buf);
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError> {
+        Ok(Self(i128::decode(reader)?))
+    }
+
+    fn hash_tree_root(&self) -> Chunk {
+        self.0.hash_tree_root()
+    }
+}
+
+// --- Opt-in Canonical Finite IEEE-754 Wrappers (`feature = "canonical-float"`) ---
+//
+// Bare `f32`/`f64` remain compile-time rejected by `#[derive(VeriPack)]` and
+// `validate_schema_type`. These opt-in wrappers exist for cross-chain/non-financial
+// payloads (e.g., Solana/AntelopeIO interop, telemetry, coordinates) and enforce
+// strict 1:1 canonicality:
+//   - Rejects `NaN` and `±Infinity` on both construction and decode.
+//   - Normalizes `-0.0` -> `+0.0` on construction (`try_new`).
+//   - Rejects wire `-0.0` (`0x8000_0000` / `0x8000_0000_0000_0000`) on decode.
+// Note: Not compatible with Zone 1 `VeriVM` float-free Wasm arithmetic.
+
+/// Opt-in canonical finite IEEE-754 `f32` wrapper (excludes `NaN`, `±Inf`, and `-0.0`).
+#[cfg(feature = "canonical-float")]
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct CanonicalF32(u32);
+
+#[cfg(feature = "canonical-float")]
+impl CanonicalF32 {
+    const NEG_ZERO_BITS: u32 = 0x8000_0000;
+    const EXP_MASK: u32 = 0x7f80_0000;
+
+    /// Construct from a finite `f32`, normalizing `-0.0` to `+0.0`.
+    pub fn try_new(v: f32) -> Result<Self, VeriPackError> {
+        if !v.is_finite() {
+            return Err(VeriPackError::NonCanonicalFloat);
+        }
+        let bits = if v == 0.0 { 0 } else { v.to_bits() };
+        Ok(Self(bits))
+    }
+
+    /// Construct from raw IEEE-754 little-endian bit representation, rejecting
+    /// `NaN`, `±Infinity`, and `-0.0`.
+    pub const fn from_canonical_bits(bits: u32) -> Result<Self, VeriPackError> {
+        if bits == Self::NEG_ZERO_BITS || (bits & Self::EXP_MASK) == Self::EXP_MASK {
+            return Err(VeriPackError::NonCanonicalFloat);
+        }
+        Ok(Self(bits))
+    }
+
+    pub const fn to_bits(self) -> u32 {
+        self.0
+    }
+
+    pub fn as_f32(self) -> f32 {
+        f32::from_bits(self.0)
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl PartialOrd for CanonicalF32 {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl Ord for CanonicalF32 {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.as_f32().total_cmp(&other.as_f32())
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl fmt::Display for CanonicalF32 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.as_f32())
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl VeriPack for CanonicalF32 {
+    fn encode(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.0.to_le_bytes());
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError> {
+        let bits = u32::from_le_bytes(reader.read_array::<4>()?);
+        Self::from_canonical_bits(bits)
+    }
+
+    fn hash_tree_root(&self) -> Chunk {
+        pad_chunk(&self.0.to_le_bytes())
+    }
+}
+
+/// Opt-in canonical finite IEEE-754 `f64` wrapper (excludes `NaN`, `±Inf`, and `-0.0`).
+#[cfg(feature = "canonical-float")]
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct CanonicalF64(u64);
+
+#[cfg(feature = "canonical-float")]
+impl CanonicalF64 {
+    const NEG_ZERO_BITS: u64 = 0x8000_0000_0000_0000;
+    const EXP_MASK: u64 = 0x7ff0_0000_0000_0000;
+
+    /// Construct from a finite `f64`, normalizing `-0.0` to `+0.0`.
+    pub fn try_new(v: f64) -> Result<Self, VeriPackError> {
+        if !v.is_finite() {
+            return Err(VeriPackError::NonCanonicalFloat);
+        }
+        let bits = if v == 0.0 { 0 } else { v.to_bits() };
+        Ok(Self(bits))
+    }
+
+    /// Construct from raw IEEE-754 little-endian bit representation, rejecting
+    /// `NaN`, `±Infinity`, and `-0.0`.
+    pub const fn from_canonical_bits(bits: u64) -> Result<Self, VeriPackError> {
+        if bits == Self::NEG_ZERO_BITS || (bits & Self::EXP_MASK) == Self::EXP_MASK {
+            return Err(VeriPackError::NonCanonicalFloat);
+        }
+        Ok(Self(bits))
+    }
+
+    pub const fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    pub fn as_f64(self) -> f64 {
+        f64::from_bits(self.0)
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl PartialOrd for CanonicalF64 {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl Ord for CanonicalF64 {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.as_f64().total_cmp(&other.as_f64())
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl fmt::Display for CanonicalF64 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.as_f64())
+    }
+}
+
+#[cfg(feature = "canonical-float")]
+impl VeriPack for CanonicalF64 {
+    fn encode(&self, buf: &mut Vec<u8>) {
+        buf.extend_from_slice(&self.0.to_le_bytes());
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, VeriPackError> {
+        let bits = u64::from_le_bytes(reader.read_array::<8>()?);
+        Self::from_canonical_bits(bits)
+    }
+
+    fn hash_tree_root(&self) -> Chunk {
+        pad_chunk(&self.0.to_le_bytes())
     }
 }

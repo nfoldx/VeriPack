@@ -1,6 +1,6 @@
 use veripack::{
-    build_field_inclusion_proof, validate_schema_type, verify_field_inclusion_proof, ByteList,
-    Chunk, VeriPack, VeriPackError,
+    build_field_inclusion_proof, validate_schema_type, verify_field_inclusion_proof, Bps, ByteList,
+    Chunk, DecimalError, FixedDecimal, UFixed, VeriPack, VeriPackError,
 };
 
 fn decode_hex(hex: &str) -> Vec<u8> {
@@ -192,6 +192,155 @@ fn veripack_v1_golden_conformance_vectors() {
         assert_eq!(
             validate_schema_type(f["schemaType"].as_str().unwrap()),
             Err(VeriPackError::FloatForbidden)
+        );
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, VeriPack)]
+struct FixedPointOrder {
+    price: UFixed<6>,
+    pnl: FixedDecimal<2>,
+    fee: Bps,
+}
+
+#[test]
+fn fixed_point_wrappers_wire_and_decimal_invariants() {
+    // Wire & Merkle identity with raw integer primitives
+    let price = UFixed::<6>::parse_decimal("123.45").unwrap();
+    assert_eq!(price.raw(), 123_450_000u128);
+    assert_eq!(price.to_string(), "123.450000");
+    assert_eq!(price.to_veripack_bytes(), 123_450_000u128.to_veripack_bytes());
+    assert_eq!(price.hash_tree_root(), 123_450_000u128.hash_tree_root());
+    assert_eq!(
+        UFixed::<6>::from_veripack_bytes(&price.to_veripack_bytes()).unwrap(),
+        price
+    );
+
+    let pnl = FixedDecimal::<2>::parse_decimal("-0.05").unwrap();
+    assert_eq!(pnl.raw(), -5i128);
+    assert_eq!(pnl.to_string(), "-0.05");
+    assert_eq!(pnl.to_veripack_bytes(), (-5i128).to_veripack_bytes());
+    assert_eq!(pnl.hash_tree_root(), (-5i128).hash_tree_root());
+    assert_eq!(
+        FixedDecimal::<2>::from_veripack_bytes(&pnl.to_veripack_bytes()).unwrap(),
+        pnl
+    );
+
+    let fee = Bps::new(250);
+    assert!(fee.is_within_100_percent());
+    assert_eq!(fee.apply_floor(1_000_000), Some(25_000));
+    assert_eq!(fee.to_veripack_bytes(), 250u16.to_veripack_bytes());
+    assert_eq!(fee.hash_tree_root(), 250u16.hash_tree_root());
+    assert!(!Bps::new(15_000).is_within_100_percent());
+
+    // Struct derive round-trip
+    let order = FixedPointOrder { price, pnl, fee };
+    let wire = order.to_veripack_bytes();
+    assert_eq!(FixedPointOrder::from_veripack_bytes(&wire).unwrap(), order);
+
+    // Boundary cases: scale 0, leading dot, i128::MIN, u128::MAX
+    assert_eq!(UFixed::<0>::parse_decimal("42").unwrap().to_string(), "42");
+    assert_eq!(UFixed::<6>::parse_decimal(".5").unwrap().to_string(), "0.500000");
+    let min_dec = FixedDecimal::<0>::parse_decimal("-170141183460469231731687303715884105728").unwrap();
+    assert_eq!(min_dec.raw(), i128::MIN);
+    assert_eq!(min_dec.to_string(), "-170141183460469231731687303715884105728");
+
+    // Rejections: negative unsigned, precision exceeded, invalid syntax, overflow, scale > 38
+    assert_eq!(UFixed::<6>::parse_decimal("-1.0"), Err(DecimalError::NegativeUnsigned));
+    assert_eq!(
+        UFixed::<2>::parse_decimal("1.234"),
+        Err(DecimalError::PrecisionExceeded { found: 3, max: 2 })
+    );
+    assert_eq!(UFixed::<2>::parse_decimal(""), Err(DecimalError::InvalidSyntax));
+    assert_eq!(UFixed::<2>::parse_decimal("."), Err(DecimalError::InvalidSyntax));
+    assert_eq!(UFixed::<2>::parse_decimal("1.2.3"), Err(DecimalError::InvalidSyntax));
+    assert_eq!(UFixed::<2>::parse_decimal("12a"), Err(DecimalError::InvalidSyntax));
+    assert_eq!(
+        FixedDecimal::<0>::parse_decimal("170141183460469231731687303715884105728"),
+        Err(DecimalError::Overflow)
+    );
+    assert_eq!(UFixed::<39>::parse_decimal("1"), Err(DecimalError::ScaleTooLarge(39)));
+}
+
+#[cfg(feature = "canonical-float")]
+#[test]
+fn canonical_float_wrappers_enforce_1_to_1_finite_invariants() {
+    use veripack::{CanonicalF32, CanonicalF64};
+
+    #[derive(Debug, Clone, PartialEq, Eq, VeriPack)]
+    struct TelemetryPoint {
+        lat: CanonicalF64,
+        lon: CanonicalF64,
+        alt_m: CanonicalF32,
+    }
+
+    // Presence & exact IEEE-754 LE wire parity with TS
+    let f32_val = CanonicalF32::try_new(1.5).unwrap();
+    assert_eq!(encode_hex(&f32_val.to_veripack_bytes()), "0000c03f");
+    assert_eq!(
+        CanonicalF32::from_veripack_bytes(&f32_val.to_veripack_bytes()).unwrap(),
+        f32_val
+    );
+
+    let f64_val = CanonicalF64::try_new(-42.25).unwrap();
+    assert_eq!(encode_hex(&f64_val.to_veripack_bytes()), "00000000002045c0");
+    assert_eq!(
+        CanonicalF64::from_veripack_bytes(&f64_val.to_veripack_bytes()).unwrap(),
+        f64_val
+    );
+
+    // -0.0 normalizes to +0.0 on construction
+    let neg_zero_32 = CanonicalF32::try_new(-0.0).unwrap();
+    assert_eq!(neg_zero_32.to_bits(), 0);
+    assert_eq!(encode_hex(&neg_zero_32.to_veripack_bytes()), "00000000");
+
+    let neg_zero_64 = CanonicalF64::try_new(-0.0).unwrap();
+    assert_eq!(neg_zero_64.to_bits(), 0);
+    assert_eq!(
+        encode_hex(&neg_zero_64.to_veripack_bytes()),
+        "0000000000000000"
+    );
+
+    // Struct derive round-trip
+    let pt = TelemetryPoint {
+        lat: CanonicalF64::try_new(37.7749).unwrap(),
+        lon: CanonicalF64::try_new(-122.4194).unwrap(),
+        alt_m: CanonicalF32::try_new(15.25).unwrap(),
+    };
+    let wire = pt.to_veripack_bytes();
+    assert_eq!(TelemetryPoint::from_veripack_bytes(&wire).unwrap(), pt);
+
+    // Rejections on construction: NaN, +Inf, -Inf
+    assert_eq!(CanonicalF32::try_new(f32::NAN), Err(VeriPackError::NonCanonicalFloat));
+    assert_eq!(CanonicalF32::try_new(f32::INFINITY), Err(VeriPackError::NonCanonicalFloat));
+    assert_eq!(CanonicalF32::try_new(f32::NEG_INFINITY), Err(VeriPackError::NonCanonicalFloat));
+    assert_eq!(CanonicalF64::try_new(f64::NAN), Err(VeriPackError::NonCanonicalFloat));
+    assert_eq!(CanonicalF64::try_new(f64::INFINITY), Err(VeriPackError::NonCanonicalFloat));
+    assert_eq!(CanonicalF64::try_new(f64::NEG_INFINITY), Err(VeriPackError::NonCanonicalFloat));
+
+    // Rejections on wire decode: -0.0, qNaN, sNaN, +Inf, -Inf
+    for bad32 in [
+        0x8000_0000u32, // -0.0
+        0x7fc0_0000u32, // qNaN
+        0x7f80_0001u32, // sNaN
+        0x7f80_0000u32, // +Inf
+        0xff80_0000u32, // -Inf
+    ] {
+        assert_eq!(
+            CanonicalF32::from_veripack_bytes(&bad32.to_le_bytes()),
+            Err(VeriPackError::NonCanonicalFloat)
+        );
+    }
+    for bad64 in [
+        0x8000_0000_0000_0000u64, // -0.0
+        0x7ff8_0000_0000_0000u64, // qNaN
+        0x7ff0_0000_0000_0001u64, // sNaN
+        0x7ff0_0000_0000_0000u64, // +Inf
+        0xfff0_0000_0000_0000u64, // -Inf
+    ] {
+        assert_eq!(
+            CanonicalF64::from_veripack_bytes(&bad64.to_le_bytes()),
+            Err(VeriPackError::NonCanonicalFloat)
         );
     }
 }

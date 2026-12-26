@@ -327,6 +327,32 @@ export class VeriPackWriter {
     return this.writeBytes(encoded);
   }
 
+  writeCanonicalF32(v) {
+    if (typeof v !== "number") {
+      throw new VeriPackError("NON_CANONICAL_FLOAT", "Expected finite number for CanonicalF32");
+    }
+    const f = Math.fround(v);
+    if (!Number.isFinite(f)) {
+      throw new VeriPackError("NON_CANONICAL_FLOAT", `Non-finite CanonicalF32: ${v}`);
+    }
+    const normalized = f === 0 ? 0 : f;
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setFloat32(0, normalized, true);
+    this._push(b);
+    return this;
+  }
+
+  writeCanonicalF64(v) {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new VeriPackError("NON_CANONICAL_FLOAT", `Non-finite CanonicalF64: ${v}`);
+    }
+    const normalized = v === 0 ? 0 : v;
+    const b = new Uint8Array(8);
+    new DataView(b.buffer).setFloat64(0, normalized, true);
+    this._push(b);
+    return this;
+  }
+
   toBytes() {
     const out = new Uint8Array(this._length);
     let offset = 0;
@@ -415,6 +441,32 @@ export class VeriPackReader {
     }
   }
 
+  readCanonicalF32() {
+    const s = this.readExact(4);
+    const dv = new DataView(s.buffer, s.byteOffset, 4);
+    const bits = dv.getUint32(0, true);
+    if (bits === 0x80000000 || (bits & 0x7f800000) === 0x7f800000) {
+      throw new VeriPackError(
+        "NON_CANONICAL_FLOAT",
+        `Non-canonical f32 bits: 0x${bits.toString(16).padStart(8, "0")}`,
+      );
+    }
+    return dv.getFloat32(0, true);
+  }
+
+  readCanonicalF64() {
+    const s = this.readExact(8);
+    const dv = new DataView(s.buffer, s.byteOffset, 8);
+    const bits = dv.getBigUint64(0, true);
+    if (bits === 0x8000000000000000n || (bits & 0x7ff0000000000000n) === 0x7ff0000000000000n) {
+      throw new VeriPackError(
+        "NON_CANONICAL_FLOAT",
+        `Non-canonical f64 bits: 0x${bits.toString(16).padStart(16, "0")}`,
+      );
+    }
+    return dv.getFloat64(0, true);
+  }
+
   finish() {
     const rem = this.remaining();
     if (rem !== 0) {
@@ -430,4 +482,106 @@ export function hashTreeRootBytes(bytes) {
 
 export function hashTreeRootString(str) {
   return hashTreeRootBytes(TEXT_ENCODER.encode(str));
+}
+
+export function hashTreeRootCanonicalF32(v) {
+  return padChunk(new VeriPackWriter().writeCanonicalF32(v).toBytes());
+}
+
+export function hashTreeRootCanonicalF64(v) {
+  return padChunk(new VeriPackWriter().writeCanonicalF64(v).toBytes());
+}
+
+const U128_MAX = (1n << 128n) - 1n;
+const I128_MIN = -(1n << 127n);
+const I128_MAX = (1n << 127n) - 1n;
+
+/**
+ * Parse an exact base-10 decimal string (e.g. "12.345", "-0.05") into a scaled
+ * BigInt without ever using IEEE-754 floating-point arithmetic.
+ * Rejects non-string inputs (including raw JS number floats), excess fractional
+ * digits (no silent truncation), invalid syntax, and u128/i128 overflow.
+ */
+export function parseDecimalToScaledBigInt(input, scale, options = {}) {
+  if (typeof input !== "string") {
+    throw new VeriPackError(
+      "FLOAT_FORBIDDEN",
+      "Expected exact decimal string; raw JS numbers are forbidden",
+    );
+  }
+  if (!Number.isInteger(scale) || scale < 0 || scale > 38) {
+    throw new VeriPackError("INVALID_SCALE", `Scale must be an integer in 0..=38, got ${scale}`);
+  }
+  const signed = Boolean(options.signed);
+  const trimmed = input.trim();
+  if (trimmed.length === 0) {
+    throw new VeriPackError("INVALID_DECIMAL", "Empty decimal string");
+  }
+
+  let negative = false;
+  let body = trimmed;
+  if (body.startsWith("-")) {
+    if (!signed) {
+      throw new VeriPackError("NEGATIVE_UNSIGNED", `Negative decimal '${input}' not allowed for unsigned type`);
+    }
+    negative = true;
+    body = body.slice(1);
+  }
+
+  const parts = body.split(".");
+  if (parts.length > 2) {
+    throw new VeriPackError("INVALID_DECIMAL", `Invalid decimal syntax: '${input}'`);
+  }
+  const intPart = parts[0];
+  const fracPart = parts.length === 2 ? parts[1] : "";
+  if (intPart.length === 0 && fracPart.length === 0) {
+    throw new VeriPackError("INVALID_DECIMAL", `Invalid decimal syntax: '${input}'`);
+  }
+  if (!/^\d*$/.test(intPart) || !/^\d*$/.test(fracPart)) {
+    throw new VeriPackError("INVALID_DECIMAL", `Non-digit characters in decimal: '${input}'`);
+  }
+  if (fracPart.length > scale) {
+    throw new VeriPackError(
+      "PRECISION_EXCEEDED",
+      `Decimal '${input}' has ${fracPart.length} fractional digits, exceeding scale ${scale}`,
+    );
+  }
+
+  const paddedFrac = fracPart.padEnd(scale, "0");
+  const combined = (intPart || "0") + paddedFrac;
+  const magnitude = BigInt(combined);
+  const value = negative ? -magnitude : magnitude;
+
+  if (signed) {
+    if (value < I128_MIN || value > I128_MAX) {
+      throw new VeriPackError("OUT_OF_RANGE", `Decimal '${input}' overflows i128 at scale ${scale}`);
+    }
+  } else {
+    if (value < 0n || value > U128_MAX) {
+      throw new VeriPackError("OUT_OF_RANGE", `Decimal '${input}' overflows u128 at scale ${scale}`);
+    }
+  }
+  return value;
+}
+
+/**
+ * Format a scaled BigInt into an exact base-10 decimal string with `scale`
+ * fractional digits (matching Rust `UFixed<SCALE>` / `FixedDecimal<SCALE>`).
+ */
+export function formatScaledBigInt(value, scale) {
+  if (typeof value !== "bigint") {
+    throw new VeriPackError("INVALID_DECIMAL", "Expected bigint value");
+  }
+  if (!Number.isInteger(scale) || scale < 0 || scale > 38) {
+    throw new VeriPackError("INVALID_SCALE", `Scale must be an integer in 0..=38, got ${scale}`);
+  }
+  const negative = value < 0n;
+  const digits = (negative ? -value : value).toString();
+  const sign = negative ? "-" : "";
+  if (scale === 0) {
+    return sign + digits;
+  }
+  const padded = digits.padStart(scale + 1, "0");
+  const splitIdx = padded.length - scale;
+  return `${sign}${padded.slice(0, splitIdx)}.${padded.slice(splitIdx)}`;
 }
