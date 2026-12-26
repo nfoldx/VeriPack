@@ -30,7 +30,7 @@ Layer 2 maps every Layer 1 value onto a canonical binary SHA-256 Merkle tree of 
 1. **Chunking:** Basic values pack little-endian into 32-byte zero-padded chunks (`u128` occupies 16 bytes; two `u128`s pack into one 32-byte chunk in vectors/lists).
 2. **EIP-7495 `ProgressiveContainer`:** Active fields are mixed with `active_fields` bitvector via `mix_in_active_fields(merkleize_progressive(chunks), active_fields)`. Adding new optional fields in future protocol versions preserves deterministic generalized indices for all existing fields.
 3. **EIP-7916 `ProgressiveList`:** Chunks are grouped into progressively expanding subtrees (1, 4, 16, 64, ... chunks) mixed with element length, keeping proof depth logarithmic in *actual* length rather than theoretical max capacity.
-4. **3-Zone Field-Level `valueRedacted` Multiproofs:**
+4. **Private-Edge Field-Level `valueRedacted` Multiproofs:**
    - A prover can reveal a subset of fields (e.g., `tangibleRatioBps`, `solvencyStatus`, `intentHash`) while replacing private/sensitive fields with their 32-byte leaf chunk digest (`valueRedacted: true`).
    - Verifiers reconstruct the exact `hash_tree_root` from revealed field values + redacted 32-byte digests + generalized-index branch siblings using SHA-256 (`0x02` precompile on EVM, < 150k gas — Gate B4).
    - Zero PII ever enters Layer 2 commitments or on-chain verifiers.

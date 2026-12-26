@@ -1,6 +1,6 @@
 # VeriPack (`nfoldx/veripack`)
 
-**VeriPack** (`veripack.schema.v1`) is `nfoldx`'s Zone 1 canonical, float-free, SSZ-style Merkleizable wire and storage codec replacing legacy `Fracpack` / `psio` across Muabase.
+**VeriPack** (`veripack.schema.v1`) is `nfoldx`'s Verifiable Core canonical, float-free, SSZ-style Merkleizable wire and storage codec replacing legacy `Fracpack` / `psio` across Muabase.
 
 ## Architectural Intent & Design Invariants
 

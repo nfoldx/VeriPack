@@ -1,5 +1,5 @@
 //! VeriPack (`veripack.schema.v1`) — Canonical, float-free, SSZ-style Merkleizable
-//! wire and storage codec for Zone 1 verifiable state machines.
+//! wire and storage codec for Verifiable Core state machines.
 //!
 //! - Zero async, `no_std` + `alloc`, minimal dependencies (`sha2`).
 //! - Zero `f32` / `f64` support by construction.
@@ -737,7 +737,7 @@ impl<const SCALE: u8> VeriPack for FixedDecimal<SCALE> {
 //   - Rejects `NaN` and `±Infinity` on both construction and decode.
 //   - Normalizes `-0.0` -> `+0.0` on construction (`try_new`).
 //   - Rejects wire `-0.0` (`0x8000_0000` / `0x8000_0000_0000_0000`) on decode.
-// Note: Not compatible with Zone 1 `VeriVM` float-free Wasm arithmetic.
+// Note: Not compatible with Verifiable Core `VeriVM` float-free Wasm arithmetic.
 
 /// Opt-in canonical finite IEEE-754 `f32` wrapper (excludes `NaN`, `±Inf`, and `-0.0`).
 #[cfg(feature = "canonical-float")]
