@@ -1,27 +1,28 @@
-# VeriPack Specification (v0.1 — Hermetic Incubation)
+# VeriPack Specification (`veripack.schema.v1`)
 
-VeriPack defines a two-layer deterministic serialization and Merkleization system combining standard SSZ with **EIP-7495 (`ProgressiveContainer`)** and **EIP-7916 (`ProgressiveList`)**.
+VeriPack is the canonical serialization and Merkleization pillar of the [`nfoldx`](https://github.com/nfoldx) Verifiable Core. It defines a two-layer deterministic wire and SHA-256 Merkleization format (`veripack.schema.v1`) shared bit-for-bit across Rust (`no_std + alloc`), TypeScript (`@nfoldx/veripack`), C++20, and Solidity verifiers.
 
-## 1. Type System & Numeric Invariants
+## 1. Type System & Numeric Invariants (`veripack.schema.v1`)
 
-- **Supported Primitive Types:** `bool`, `uint8`, `uint16`, `uint32`, `uint64`, **`uint128` (native 16-byte little-endian)**, `uint256`, `ByteVector[N]`, `Bitvector[N]`, `Bitlist[N]`.
-- **Forbidden Types:** **Zero `f32` / `f64` / IEEE-754 floating-point types.** Financial quantities, shares, basis points, and timestamps MUST use exact scaled integers (`u64` / `u128`).
-- **Composite Types:**
-  - `Container` (fixed field list, SSZ canonical layout)
-  - `ProgressiveContainer(active_fields)` (EIP-7495: forward-compatible schema evolution without invalidating existing `hash_tree_root` commitments)
-  - `Vector[T, N]` (fixed-length homogeneous sequence)
-  - `List[T, N]` (bounded homogeneous sequence)
-  - `ProgressiveList[T]` (EIP-7916: unbounded-capacity progressive subtree Merkleization without giant fixed-depth zero-hash padding)
-  - `Union` / `Optional[T]`
+- **Supported Primitive Types:** `bool`, fixed-width little-endian integers (`u8`–`u128`, `i8`–`i128`), and fixed byte arrays (`[u8; N]`).
+- **Forbidden Types:** **Zero `f32` / `f64` / IEEE-754 floating-point types.** `#[derive(VeriPack)]` rejects floats at compile time. Financial quantities, shares, basis points, and timestamps MUST use exact scaled integers (`u64` / `u128`).
+- **Composite Types (Implemented in `v1`):**
+  - `Struct` (ordered fixed/variable field sequence, canonical layout)
+  - `ByteList` / `String` (length-prefixed `u32` little-endian + strict UTF-8 validation for `String`)
+  - `Vec<T>` (length-prefixed homogeneous sequence)
+  - `BTreeMap<K, V>` (length-prefixed key-value pairs in strictly ascending canonical key order)
+  - Tagged `Enum` / `Option<T>` (`u8` discriminant tag + canonical variant payload)
+- **Planned Schema Extensions (`v2` roadmap):**
+  - `ProgressiveContainer(active_fields)` (EIP-7495) for forward-compatible schema evolution without invalidating existing `hash_tree_root` generalized indices.
+  - `ProgressiveList[T]` (EIP-7916) for progressive-depth Merkleization of large unbounded lists.
 
-## 2. Layer 1 — Compact Zero-Copy Wire & Column Projection
+## 2. Layer 1 — Strict Canonical Wire Encoding
 
-Layer 1 encodes values into deterministic little-endian byte slices designed for zero-copy reading inside `wasm32-unknown-unknown` and native C++20/Rust hosts:
+Layer 1 encodes values into deterministic little-endian byte slices designed for zero-overhead reading inside `wasm32-unknown-unknown` and native Rust/C++20 hosts:
 
-1. **Fixed-size fields** reside inline at compile-time-known byte offsets, enabling O(1) column projection (`read_u128_at(buf, field_offset)`) without deserializing unrelated fields.
-2. **Variable-size fields** store a 4-byte little-endian offset in the fixed section pointing into the heap section; consecutive offsets bound each slice in O(1).
-3. **Strict Canonical Decoding:** Decoders MUST reject trailing bytes, non-monotonic offsets, out-of-range offsets, non-canonical `bool` values (`!= 0 && != 1`), and unset padding bits.
-4. **Target Performance:** ≤ 1.1× `fracpack` decode latency (Gate B1) and ≤ +15 KiB Wasm binary delta per service (Gate B3).
+1. **Deterministic 1:1 Encoding:** Every logical value has exactly one valid byte representation.
+2. **Strict Canonical Decoding:** Decoders MUST reject trailing bytes, truncated inputs, out-of-bounds lengths, non-canonical `bool` values (`!= 0 && != 1`), invalid UTF-8, invalid union tags, and non-canonical `BTreeMap` key order.
+3. **Target Performance:** ≤ 1.1× `fracpack` decode latency (Gate B1) and ≤ +15 KiB Wasm binary delta per service (Gate B3).
 
 ## 3. Layer 2 — SHA-256 `hash_tree_root` & Field-Level `valueRedacted` Multiproofs
 

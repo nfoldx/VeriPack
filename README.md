@@ -32,3 +32,7 @@ veripack/
 cargo test --manifest-path rust/Cargo.toml
 node --test ts/test/conformance.test.mjs
 ```
+
+---
+
+Part of the [**nFold Labs**](https://github.com/nfoldx) Verifiable Core alongside [`VeriVM`](https://github.com/nfoldx/VeriVM), [`VeriTrie`](https://github.com/nfoldx/VeriTrie), and [`muabase`](https://github.com/nfoldx/muabase).
