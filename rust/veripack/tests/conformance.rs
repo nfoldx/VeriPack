@@ -1,6 +1,8 @@
+#[cfg(feature = "field-proofs")]
+use veripack::{build_field_inclusion_proof, verify_field_inclusion_proof};
 use veripack::{
-    build_field_inclusion_proof, validate_schema_type, verify_field_inclusion_proof, Bps, ByteList,
-    Chunk, DecimalError, FixedDecimal, UFixed, VeriPack, VeriPackError,
+    validate_schema_type, Bps, ByteList, Chunk, DecimalError, FixedDecimal, UFixed, VeriPack,
+    VeriPackError,
 };
 
 fn decode_hex(hex: &str) -> Vec<u8> {
@@ -122,30 +124,36 @@ fn veripack_v1_golden_conformance_vectors() {
     let root = rec.hash_tree_root();
     assert_eq!(encode_hex(&root), c["hashTreeRootHex"].as_str().unwrap());
 
-    let field_chunks = vec![
-        rec.amount.hash_tree_root(),
-        rec.fee_bps.hash_tree_root(),
-        rec.active.hash_tree_root(),
-        rec.commitment.hash_tree_root(),
-    ];
-    for fp in c["fieldInclusionProofs"].as_array().unwrap() {
-        let idx = fp["fieldIndex"].as_u64().unwrap() as usize;
-        let proof = build_field_inclusion_proof(&field_chunks, idx).unwrap();
-        assert_eq!(proof.generalized_index, fp["generalizedIndex"].as_u64().unwrap() as usize);
-        assert_eq!(encode_hex(&proof.leaf), fp["leafHex"].as_str().unwrap());
-        let expected_branch: Vec<String> = fp["branchHex"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().to_string())
-            .collect();
-        let actual_branch: Vec<String> = proof.branch.iter().map(|b| encode_hex(b)).collect();
-        assert_eq!(actual_branch, expected_branch);
-        assert!(verify_field_inclusion_proof(&proof, &root));
+    #[cfg(feature = "field-proofs")]
+    {
+        let field_chunks = vec![
+            rec.amount.hash_tree_root(),
+            rec.fee_bps.hash_tree_root(),
+            rec.active.hash_tree_root(),
+            rec.commitment.hash_tree_root(),
+        ];
+        for fp in c["fieldInclusionProofs"].as_array().unwrap() {
+            let idx = fp["fieldIndex"].as_u64().unwrap() as usize;
+            let proof = build_field_inclusion_proof(&field_chunks, idx).unwrap();
+            assert_eq!(
+                proof.generalized_index,
+                fp["generalizedIndex"].as_u64().unwrap() as usize
+            );
+            assert_eq!(encode_hex(&proof.leaf), fp["leafHex"].as_str().unwrap());
+            let expected_branch: Vec<String> = fp["branchHex"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
+            let actual_branch: Vec<String> = proof.branch.iter().map(|b| encode_hex(b)).collect();
+            assert_eq!(actual_branch, expected_branch);
+            assert!(verify_field_inclusion_proof(&proof, &root));
 
-        let mut tampered = proof.clone();
-        tampered.leaf[0] ^= 0xff;
-        assert!(!verify_field_inclusion_proof(&tampered, &root));
+            let mut tampered = proof.clone();
+            tampered.leaf[0] ^= 0xff;
+            assert!(!verify_field_inclusion_proof(&tampered, &root));
+        }
     }
 
     // 4. Tagged Unions

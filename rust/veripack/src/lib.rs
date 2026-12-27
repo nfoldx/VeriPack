@@ -206,6 +206,7 @@ pub fn merkleize_chunks(chunks: &[Chunk]) -> Chunk {
 }
 
 /// Generalized-index Merkle inclusion proof for a single 32-byte field chunk.
+#[cfg(feature = "field-proofs")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldInclusionProof {
     pub generalized_index: usize,
@@ -214,6 +215,7 @@ pub struct FieldInclusionProof {
 }
 
 /// Build a Merkle inclusion proof for `field_index` over `chunks`.
+#[cfg(feature = "field-proofs")]
 pub fn build_field_inclusion_proof(
     chunks: &[Chunk],
     field_index: usize,
@@ -250,6 +252,7 @@ pub fn build_field_inclusion_proof(
 }
 
 /// Verify a generalized-index field-inclusion proof against `expected_root`.
+#[cfg(feature = "field-proofs")]
 pub fn verify_field_inclusion_proof(proof: &FieldInclusionProof, expected_root: &Chunk) -> bool {
     if proof.generalized_index == 0 {
         return false;

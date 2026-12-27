@@ -2,16 +2,23 @@
 name = "veripack"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.75"
 license = "MIT OR Apache-2.0"
 description = "Canonical, float-free, SSZ-style Merkleizable wire/storage codec (veripack.schema.v1)"
+repository = "https://github.com/nfoldx/VeriPack"
+homepage = "https://github.com/nfoldx/VeriPack"
+readme = "../../README.md"
+keywords = ["serialization", "merkle", "ssz", "canonical", "no-std"]
+categories = ["encoding", "cryptography", "no-std"]
 
 [dependencies]
 sha2 = { version = "0.10", default-features = false }
-veripack-derive = { path = "../veripack-derive", optional = true }
+veripack-derive = { version = "0.1.0", path = "../veripack-derive", optional = true }
 
 [features]
 default = ["derive"]
 derive = ["dep:veripack-derive"]
+field-proofs = []
 canonical-float = []
 
 [dev-dependencies]

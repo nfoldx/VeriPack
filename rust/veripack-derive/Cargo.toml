@@ -2,8 +2,14 @@
 name = "veripack-derive"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.75"
 license = "MIT OR Apache-2.0"
 description = "Derive macro for VeriPack canonical float-free Merkleizable wire/storage codec"
+repository = "https://github.com/nfoldx/VeriPack"
+homepage = "https://github.com/nfoldx/VeriPack"
+readme = "../../README.md"
+keywords = ["serialization", "merkle", "ssz", "proc-macro"]
+categories = ["encoding", "development-tools::procedural-macro-helpers"]
 
 [lib]
 proc-macro = true

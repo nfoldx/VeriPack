@@ -4,6 +4,10 @@
   "type": "module",
   "main": "./src/index.mjs",
   "types": "./src/index.d.ts",
+  "files": [
+    "src",
+    "README.md"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
@@ -15,6 +19,15 @@
   },
   "description": "Zero-dependency canonical, float-free, SSZ-style Merkleizable codec (veripack.schema.v1)",
   "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nfoldx/VeriPack.git",
+    "directory": "ts"
+  },
+  "homepage": "https://github.com/nfoldx/VeriPack#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=18.0.0"
   }
