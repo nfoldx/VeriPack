@@ -113,6 +113,60 @@
           ],
           "expectedRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e"
         }
+      ],
+      "redactedMultiproofs": [
+        {
+          "name": "reveal_fee_bps_and_active",
+          "revealedIndices": [
+            1,
+            2
+          ],
+          "revealed": [
+            {
+              "generalizedIndex": 5,
+              "chunkHex": "2c01000000000000000000000000000000000000000000000000000000000000"
+            },
+            {
+              "generalizedIndex": 6,
+              "chunkHex": "0100000000000000000000000000000000000000000000000000000000000000"
+            }
+          ],
+          "redactedSiblings": [
+            {
+              "generalizedIndex": 4,
+              "chunkHex": "1032547698badcfeefcdab896745230100000000000000000000000000000000"
+            },
+            {
+              "generalizedIndex": 7,
+              "chunkHex": "1111111111111111111111111111111111111111111111111111111111111111"
+            }
+          ],
+          "expectedRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e"
+        },
+        {
+          "name": "reveal_adjacent_amount_and_fee_bps",
+          "revealedIndices": [
+            0,
+            1
+          ],
+          "revealed": [
+            {
+              "generalizedIndex": 4,
+              "chunkHex": "1032547698badcfeefcdab896745230100000000000000000000000000000000"
+            },
+            {
+              "generalizedIndex": 5,
+              "chunkHex": "2c01000000000000000000000000000000000000000000000000000000000000"
+            }
+          ],
+          "redactedSiblings": [
+            {
+              "generalizedIndex": 3,
+              "chunkHex": "c4c9cbc2e2af8cfef154b4a4bd8d6ca044776ecbf8ddfbec767ae2bf79da3f1c"
+            }
+          ],
+          "expectedRootHex": "4134955ba33a36409090d67f6a33f1ad728f7d60013c6bbe5690ef6fc678d58e"
+        }
       ]
     }
   ],

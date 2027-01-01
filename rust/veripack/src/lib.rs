@@ -273,6 +273,106 @@ pub fn verify_field_inclusion_proof(proof: &FieldInclusionProof, expected_root: 
     gindex == 1 && &current == expected_root
 }
 
+/// Deduplicated multi-field selective-disclosure Merkle proof (`valueRedacted` multiproof).
+///
+/// Reveals an arbitrary subset of field chunks while redacting all other fields into the
+/// minimal set of sibling subtree hashes needed to reconstruct `hash_tree_root`.
+#[cfg(feature = "field-proofs")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedactedMultiproof {
+    /// Sorted `(generalized_index, leaf_chunk)` pairs for revealed fields.
+    pub revealed: Vec<(usize, Chunk)>,
+    /// Sorted `(generalized_index, subtree_chunk)` pairs for redacted/auxiliary siblings.
+    pub redacted_siblings: Vec<(usize, Chunk)>,
+}
+
+/// Build a minimal deduplicated `RedactedMultiproof` revealing `revealed_indices` over `chunks`.
+#[cfg(feature = "field-proofs")]
+pub fn build_redacted_multiproof(
+    chunks: &[Chunk],
+    revealed_indices: &[usize],
+) -> Result<RedactedMultiproof, VeriPackError> {
+    if chunks.is_empty() || revealed_indices.is_empty() {
+        return Err(VeriPackError::InvalidProofIndex);
+    }
+    let mut indices: Vec<usize> = revealed_indices.to_vec();
+    indices.sort_unstable();
+    indices.dedup();
+    if indices.iter().any(|&i| i >= chunks.len()) {
+        return Err(VeriPackError::InvalidProofIndex);
+    }
+
+    let leaf_count = chunks.len().next_power_of_two();
+    let mut tree = alloc::vec![[0u8; CHUNK_BYTES]; leaf_count * 2];
+    for (i, c) in chunks.iter().enumerate() {
+        tree[leaf_count + i] = *c;
+    }
+    for p in (1..leaf_count).rev() {
+        tree[p] = hash_pair(&tree[p * 2], &tree[p * 2 + 1]);
+    }
+
+    let mut covered = alloc::collections::BTreeSet::new();
+    let mut revealed = Vec::with_capacity(indices.len());
+    for i in indices {
+        let g = leaf_count + i;
+        revealed.push((g, tree[g]));
+        let mut cur = g;
+        while cur >= 1 {
+            covered.insert(cur);
+            cur >>= 1;
+        }
+    }
+
+    let mut helper_indices = alloc::collections::BTreeSet::new();
+    for &node in &covered {
+        if node > 1 {
+            let sib = node ^ 1;
+            if !covered.contains(&sib) {
+                helper_indices.insert(sib);
+            }
+        }
+    }
+    let redacted_siblings = helper_indices.into_iter().map(|g| (g, tree[g])).collect();
+
+    Ok(RedactedMultiproof {
+        revealed,
+        redacted_siblings,
+    })
+}
+
+/// Verify a `RedactedMultiproof` against `expected_root` in a single bottom-up pass.
+#[cfg(feature = "field-proofs")]
+pub fn verify_redacted_multiproof(proof: &RedactedMultiproof, expected_root: &Chunk) -> bool {
+    if proof.revealed.is_empty() {
+        return false;
+    }
+    let mut nodes: BTreeMap<usize, Chunk> = BTreeMap::new();
+    for &(g, chunk) in proof.revealed.iter().chain(proof.redacted_siblings.iter()) {
+        if g == 0 || nodes.insert(g, chunk).is_some() {
+            return false;
+        }
+    }
+    while let Some((&max_g, _)) = nodes.iter().next_back() {
+        if max_g == 1 {
+            break;
+        }
+        let chunk = nodes.remove(&max_g).unwrap();
+        let sib_g = max_g ^ 1;
+        let Some(sib_chunk) = nodes.remove(&sib_g) else {
+            return false;
+        };
+        let parent_chunk = if max_g & 1 == 0 {
+            hash_pair(&chunk, &sib_chunk)
+        } else {
+            hash_pair(&sib_chunk, &chunk)
+        };
+        if nodes.insert(max_g >> 1, parent_chunk).is_some() {
+            return false;
+        }
+    }
+    nodes.len() == 1 && nodes.get(&1) == Some(expected_root)
+}
+
 // --- Primitive implementations (strictly float-free) ---
 
 impl VeriPack for bool {

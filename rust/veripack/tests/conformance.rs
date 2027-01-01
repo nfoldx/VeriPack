@@ -154,6 +154,51 @@ fn veripack_v1_golden_conformance_vectors() {
             tampered.leaf[0] ^= 0xff;
             assert!(!verify_field_inclusion_proof(&tampered, &root));
         }
+        for mp in c["redactedMultiproofs"].as_array().unwrap() {
+            let indices: Vec<usize> = mp["revealedIndices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as usize)
+                .collect();
+            let proof = veripack::build_redacted_multiproof(&field_chunks, &indices).unwrap();
+            let expected_revealed: Vec<(usize, String)> = mp["revealed"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| {
+                    (
+                        n["generalizedIndex"].as_u64().unwrap() as usize,
+                        n["chunkHex"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect();
+            let actual_revealed: Vec<(usize, String)> = proof
+                .revealed
+                .iter()
+                .map(|(g, ch)| (*g, encode_hex(ch)))
+                .collect();
+            assert_eq!(actual_revealed, expected_revealed);
+
+            let expected_siblings: Vec<(usize, String)> = mp["redactedSiblings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| {
+                    (
+                        n["generalizedIndex"].as_u64().unwrap() as usize,
+                        n["chunkHex"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect();
+            let actual_siblings: Vec<(usize, String)> = proof
+                .redacted_siblings
+                .iter()
+                .map(|(g, ch)| (*g, encode_hex(ch)))
+                .collect();
+            assert_eq!(actual_siblings, expected_siblings);
+            assert!(veripack::verify_redacted_multiproof(&proof, &root));
+        }
     }
 
     // 4. Tagged Unions
@@ -352,3 +397,58 @@ fn canonical_float_wrappers_enforce_1_to_1_finite_invariants() {
         );
     }
 }
+
+#[cfg(feature = "field-proofs")]
+#[test]
+fn redacted_multiproof_deduplication_and_tamper_rejection() {
+    use veripack::{build_redacted_multiproof, merkleize_chunks, verify_redacted_multiproof};
+
+    // 8-field container: reveal fields [5, 6, 7] while redacting fields [0..5]
+    let chunks: Vec<Chunk> = (0u8..8).map(|i| [i.wrapping_add(1); 32]).collect();
+    let root = merkleize_chunks(&chunks);
+
+    let proof = build_redacted_multiproof(&chunks, &[5, 6, 7]).unwrap();
+    // Adjacent fields [6, 7] share parent; [5] needs only sibling 4 (gindex 12) + left subtree root (gindex 2)
+    assert_eq!(proof.revealed.len(), 3);
+    assert_eq!(proof.redacted_siblings.len(), 2);
+    assert_eq!(
+        proof
+            .redacted_siblings
+            .iter()
+            .map(|(g, _)| *g)
+            .collect::<Vec<_>>(),
+        vec![2, 12]
+    );
+    assert!(verify_redacted_multiproof(&proof, &root));
+
+    // Tampering any revealed chunk fails verification
+    let mut bad_leaf = proof.clone();
+    bad_leaf.revealed[0].1[0] ^= 0xff;
+    assert!(!verify_redacted_multiproof(&bad_leaf, &root));
+
+    // Dropping a required redacted sibling fails verification
+    let mut missing_sib = proof.clone();
+    missing_sib.redacted_siblings.pop();
+    assert!(!verify_redacted_multiproof(&missing_sib, &root));
+
+    // Single-field multiproof and full-reveal multiproof (0 siblings) both verify
+    let single = build_redacted_multiproof(&chunks, &[0]).unwrap();
+    assert_eq!(single.redacted_siblings.len(), 3);
+    assert!(verify_redacted_multiproof(&single, &root));
+
+    let all = build_redacted_multiproof(&chunks, &[0, 1, 2, 3, 4, 5, 6, 7]).unwrap();
+    assert!(all.redacted_siblings.is_empty());
+    assert!(verify_redacted_multiproof(&all, &root));
+
+    // Out-of-bounds or empty indices rejected
+    assert_eq!(
+        build_redacted_multiproof(&chunks, &[]),
+        Err(VeriPackError::InvalidProofIndex)
+    );
+    assert_eq!(
+        build_redacted_multiproof(&chunks, &[8]),
+        Err(VeriPackError::InvalidProofIndex)
+    );
+}
+
+

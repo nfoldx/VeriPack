@@ -16,6 +16,8 @@ import {
   hashTaggedUnion,
   buildFieldInclusionProof,
   verifyFieldInclusionProof,
+  buildRedactedMultiproof,
+  verifyRedactedMultiproof,
   validateSchemaType,
   parseDecimalToScaledBigInt,
   formatScaledBigInt,
@@ -121,6 +123,20 @@ test("GIVEN veripack-v1.json golden vectors WHEN encoded, decoded, and Merkleize
     const tampered = { ...proof, leaf: new Uint8Array(proof.leaf) };
     tampered.leaf[0] ^= 0xff;
     assert.equal(verifyFieldInclusionProof(tampered, root), false);
+  }
+  for (const mp of c.redactedMultiproofs) {
+    const proof = buildRedactedMultiproof(fieldChunks, mp.revealedIndices);
+    assert.deepEqual(
+      proof.revealed.map((n) => ({ generalizedIndex: n.generalizedIndex, chunkHex: bytesToHex(n.chunk) })),
+      mp.revealed,
+      mp.name,
+    );
+    assert.deepEqual(
+      proof.redactedSiblings.map((n) => ({ generalizedIndex: n.generalizedIndex, chunkHex: bytesToHex(n.chunk) })),
+      mp.redactedSiblings,
+      mp.name,
+    );
+    assert.equal(verifyRedactedMultiproof(proof, root), true, mp.name);
   }
 
   // 4. Tagged Union
@@ -271,3 +287,34 @@ test("GIVEN CanonicalF32/F64 WHEN encoding and decoding in TS THEN enforces 1:1 
     );
   }
 });
+
+test("GIVEN multi-field chunks WHEN building and verifying RedactedMultiproof in TS THEN deduplicates siblings and rejects tampering", async () => {
+  const { buildRedactedMultiproof, verifyRedactedMultiproof } = await import("../src/index.mjs");
+  const chunks = Array.from({ length: 8 }, (_, i) => new Uint8Array(32).fill(i + 1));
+  const root = merkleizeChunks(chunks);
+
+  const proof = buildRedactedMultiproof(chunks, [5, 6, 7]);
+  assert.equal(proof.revealed.length, 3);
+  assert.deepEqual(
+    proof.redactedSiblings.map((s) => s.generalizedIndex),
+    [2, 12],
+  );
+  assert.equal(verifyRedactedMultiproof(proof, root), true);
+
+  // Tampering fails verification
+  const tampered = {
+    revealed: proof.revealed.map((r, i) =>
+      i === 0 ? { ...r, chunk: new Uint8Array(r.chunk).map((b, j) => (j === 0 ? b ^ 0xff : b)) } : r,
+    ),
+    redactedSiblings: proof.redactedSiblings,
+  };
+  assert.equal(verifyRedactedMultiproof(tampered, root), false);
+
+  // Dropping a sibling fails verification
+  assert.equal(
+    verifyRedactedMultiproof({ revealed: proof.revealed, redactedSiblings: proof.redactedSiblings.slice(0, 1) }, root),
+    false,
+  );
+});
+
+

@@ -67,3 +67,24 @@ export declare class VeriPackReader {
   readCanonicalF64(): number;
   finish(): void;
 }
+
+export interface MultiproofNode {
+  generalizedIndex: number;
+  chunk: Uint8Array;
+}
+
+export interface RedactedMultiproof {
+  revealed: MultiproofNode[];
+  redactedSiblings: MultiproofNode[];
+}
+
+export declare function buildRedactedMultiproof(
+  chunks: Uint8Array[],
+  revealedIndices: number[],
+): RedactedMultiproof;
+export declare function verifyRedactedMultiproof(
+  proof: RedactedMultiproof,
+  expectedRoot: Uint8Array,
+): boolean;
+
+

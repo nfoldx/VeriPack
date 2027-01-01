@@ -585,3 +585,92 @@ export function formatScaledBigInt(value, scale) {
   const splitIdx = padded.length - scale;
   return `${sign}${padded.slice(0, splitIdx)}.${padded.slice(splitIdx)}`;
 }
+
+// --- Deduplicated Multi-Field Selective Disclosure (valueRedacted Multiproofs) ---
+
+export function buildRedactedMultiproof(chunks, revealedIndices) {
+  if (!Array.isArray(chunks) || chunks.length === 0 || !Array.isArray(revealedIndices) || revealedIndices.length === 0) {
+    throw new VeriPackError("INVALID_PROOF_INDEX", "chunks and revealedIndices must be non-empty");
+  }
+  const unique = [...new Set(revealedIndices)].sort((a, b) => a - b);
+  for (const idx of unique) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= chunks.length) {
+      throw new VeriPackError("INVALID_PROOF_INDEX", `Invalid field index ${idx}`);
+    }
+  }
+
+  const leafCount = nextPowerOfTwo(chunks.length);
+  const tree = new Array(leafCount * 2);
+  for (let i = 0; i < leafCount; i++) {
+    tree[leafCount + i] = i < chunks.length ? new Uint8Array(chunks[i]) : new Uint8Array(CHUNK_BYTES);
+  }
+  for (let p = leafCount - 1; p >= 1; p--) {
+    tree[p] = hashPair(tree[p * 2], tree[p * 2 + 1]);
+  }
+
+  const covered = new Set();
+  const revealed = [];
+  for (const i of unique) {
+    const g = leafCount + i;
+    revealed.push({ generalizedIndex: g, chunk: new Uint8Array(tree[g]) });
+    let cur = g;
+    while (cur >= 1) {
+      covered.add(cur);
+      cur >>= 1;
+    }
+  }
+
+  const helperIndices = new Set();
+  for (const node of covered) {
+    if (node > 1) {
+      const sib = node ^ 1;
+      if (!covered.has(sib)) {
+        helperIndices.add(sib);
+      }
+    }
+  }
+  const redactedSiblings = [...helperIndices]
+    .sort((a, b) => a - b)
+    .map((g) => ({ generalizedIndex: g, chunk: new Uint8Array(tree[g]) }));
+
+  return { revealed, redactedSiblings };
+}
+
+export function verifyRedactedMultiproof(proof, expectedRoot) {
+  if (!proof || !Array.isArray(proof.revealed) || proof.revealed.length === 0) {
+    return false;
+  }
+  const nodes = new Map();
+  for (const item of [...proof.revealed, ...(proof.redactedSiblings || [])]) {
+    if (!Number.isInteger(item.generalizedIndex) || item.generalizedIndex <= 0 || nodes.has(item.generalizedIndex)) {
+      return false;
+    }
+    nodes.set(item.generalizedIndex, item.chunk);
+  }
+  while (nodes.size > 0) {
+    let maxG = 0;
+    for (const g of nodes.keys()) {
+      if (g > maxG) maxG = g;
+    }
+    if (maxG === 1) break;
+    const chunk = nodes.get(maxG);
+    nodes.delete(maxG);
+    const sibG = maxG ^ 1;
+    if (!nodes.has(sibG)) return false;
+    const sibChunk = nodes.get(sibG);
+    nodes.delete(sibG);
+    const parentChunk = (maxG & 1) === 0 ? hashPair(chunk, sibChunk) : hashPair(sibChunk, chunk);
+    const parentG = maxG >> 1;
+    if (nodes.has(parentG)) return false;
+    nodes.set(parentG, parentChunk);
+  }
+  if (nodes.size !== 1 || !nodes.has(1)) return false;
+  const root = nodes.get(1);
+  if (root.length !== expectedRoot.length) return false;
+  for (let i = 0; i < CHUNK_BYTES; i++) {
+    if (root[i] !== expectedRoot[i]) return false;
+  }
+  return true;
+}
+
+
