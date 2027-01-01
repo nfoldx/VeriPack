@@ -21,7 +21,7 @@ jobs:
     name: Publish veripack-derive & veripack to crates.io
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Run Rust tests (default and all-features)
         run: |
@@ -50,7 +50,7 @@ jobs:
     name: Publish @nfoldx/veripack to npm
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-node@v4
         with:

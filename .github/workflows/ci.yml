@@ -10,7 +10,7 @@ jobs:
     name: Rust Tests, C++20 Header & Hermeticity
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Verify 100% hermeticity (zero psibase/psio/veritrie/verivm includes)
         run: |
