@@ -1,6 +1,21 @@
-# VeriPack (`nfoldx/veripack`)
+# VeriPack (`nfoldx/VeriPack`)
+
+[![crates.io](https://img.shields.io/crates/v/veripack)](https://crates.io/crates/veripack)
+[![docs.rs](https://img.shields.io/docsrs/veripack)](https://docs.rs/veripack)
+[![npm](https://img.shields.io/npm/v/@nfoldx/veripack?label=%40nfoldx%2Fveripack)](https://www.npmjs.com/package/@nfoldx/veripack)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 
 **VeriPack** (`veripack.schema.v1`) is `nfoldx`'s Verifiable Core canonical, float-free, SSZ-style Merkleizable wire and storage codec replacing legacy `Fracpack` / `psio` across Muabase.
+
+## Install
+
+```bash
+# Rust (no_std + alloc, includes #[derive(VeriPack)] by default)
+cargo add veripack
+
+# TypeScript / Node.js (zero dependencies, byte-for-byte parity with Rust)
+npm install @nfoldx/veripack
+```
 
 ## Architectural Intent & Design Invariants
 

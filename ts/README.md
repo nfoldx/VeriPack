@@ -1,5 +1,8 @@
 # `@nfoldx/veripack`
 
+[![npm version](https://img.shields.io/npm/v/@nfoldx/veripack)](https://www.npmjs.com/package/@nfoldx/veripack)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/nfoldx/VeriPack)
+
 Zero-dependency TypeScript implementation of **VeriPack (`veripack.schema.v1`)** — the canonical, float-free, SSZ-style Merkleizable wire and storage codec shared across the [nFold Verifiable Core](https://github.com/nfoldx/VeriPack) stack (byte-for-byte compatible with the Rust [`veripack`](https://crates.io/crates/veripack) crate).
 
 ## Install
